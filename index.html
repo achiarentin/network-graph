@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Network Graph Explorer</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f1117;
+      color: #e0e0e0;
+      overflow: hidden;
+      height: 100vh;
+    }
+
+    #toolbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 24px;
+      background: rgba(15, 17, 23, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid #2a2d3a;
+    }
+
+    #toolbar h1 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #fff;
+      margin-right: 8px;
+    }
+
+    .toggle-group {
+      display: flex;
+      background: #1a1d2a;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #2a2d3a;
+    }
+
+    .toggle-btn {
+      padding: 8px 20px;
+      border: none;
+      background: transparent;
+      color: #8a8fa8;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .toggle-btn.active {
+      background: #3b82f6;
+      color: #fff;
+    }
+
+    .toggle-btn:hover:not(.active) {
+      background: #252839;
+      color: #c0c4d8;
+    }
+
+    .toolbar-info {
+      margin-left: auto;
+      font-size: 12px;
+      color: #6b7094;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .action-btn {
+      padding: 6px 14px;
+      border: 1px solid #2a2d3a;
+      border-radius: 6px;
+      background: #1a1d2a;
+      color: #8a8fa8;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .action-btn:hover {
+      background: #252839;
+      color: #c0c4d8;
+      border-color: #3b4060;
+    }
+
+    #graph-container {
+      width: 100vw;
+      height: 100vh;
+      padding-top: 56px;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+    }
+
+    .link {
+      stroke-opacity: 0.3;
+      transition: stroke-opacity 0.2s;
+    }
+
+    .link.highlighted {
+      stroke-opacity: 0.9;
+      stroke-width: 2.5px !important;
+    }
+
+    .link.dimmed {
+      stroke-opacity: 0.05;
+    }
+
+    .node-group { cursor: grab; }
+    .node-group:active { cursor: grabbing; }
+
+    .node-rect {
+      stroke-width: 2;
+      transition: stroke-width 0.15s, filter 0.15s;
+    }
+
+    .node-rect.highlighted {
+      stroke-width: 3;
+      filter: drop-shadow(0 0 8px rgba(59, 130, 246, 0.5));
+    }
+
+    .node-rect.dimmed {
+      opacity: 0.15;
+    }
+
+    .node-label {
+      font-size: 11px;
+      font-weight: 600;
+      fill: #fff;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .node-label.dimmed {
+      opacity: 0.15;
+    }
+
+    #tooltip {
+      position: fixed;
+      padding: 10px 14px;
+      background: rgba(26, 29, 42, 0.96);
+      border: 1px solid #3b4060;
+      border-radius: 8px;
+      font-size: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+      max-width: 220px;
+    }
+
+    #tooltip.visible { opacity: 1; }
+
+    #tooltip .tt-title {
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+
+    #tooltip .tt-row {
+      color: #8a8fa8;
+      line-height: 1.5;
+    }
+
+    #tooltip .tt-row span {
+      color: #c0c4d8;
+    }
+
+    #search-box {
+      padding: 6px 12px;
+      border: 1px solid #2a2d3a;
+      border-radius: 6px;
+      background: #1a1d2a;
+      color: #e0e0e0;
+      font-size: 13px;
+      width: 140px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #search-box::placeholder { color: #4a4f6a; }
+    #search-box:focus { border-color: #3b82f6; }
+
+    #legend {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      background: rgba(26, 29, 42, 0.92);
+      border: 1px solid #2a2d3a;
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 12px;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+    }
+
+    #legend h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #6b7094;
+      margin-bottom: 8px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+      color: #8a8fa8;
+    }
+
+    .legend-color {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>Network Graph</h1>
+  <div class="toggle-group">
+    <button class="toggle-btn active" data-graph="friendship">Friendship</button>
+    <button class="toggle-btn" data-graph="advice">Advice</button>
+  </div>
+  <input type="text" id="search-box" placeholder="Search node...">
+  <div class="toolbar-info" id="stats"></div>
+  <div class="toolbar-actions">
+    <button class="action-btn" id="btn-reset">Reset View</button>
+    <button class="action-btn" id="btn-center">Center</button>
+  </div>
+</div>
+
+<div id="graph-container">
+  <svg id="graph-svg"></svg>
+</div>
+
+<div id="tooltip">
+  <div class="tt-title"></div>
+  <div class="tt-body"></div>
+</div>
+
+<div id="legend">
+  <h3>Degree Centrality</h3>
+  <div id="legend-items"></div>
+</div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+// ─── Data Generation ───────────────────────────────────────────────
+const NUM_NODES = 120;
+
+const nodes = Array.from({ length: NUM_NODES }, (_, i) => ({ id: i + 1 }));
+
+// Seeded random for reproducibility
+function seededRandom(seed) {
+  let s = seed;
+  return function () {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function generateEdges(seed, density) {
+  const rng = seededRandom(seed);
+  const edges = [];
+  const edgeSet = new Set();
+
+  for (let i = 0; i < nodes.length; i++) {
+    const numEdges = 2 + Math.floor(rng() * 4 * density);
+    for (let e = 0; e < numEdges; e++) {
+      const target = nodes[Math.floor(rng() * nodes.length)].id;
+      if (target === nodes[i].id) continue;
+      const key = Math.min(nodes[i].id, target) + "-" + Math.max(nodes[i].id, target);
+      if (!edgeSet.has(key)) {
+        edgeSet.add(key);
+        edges.push({ source: nodes[i].id, target: target });
+      }
+    }
+  }
+  return edges;
+}
+
+// ─── Centrality Groups ─────────────────────────────────────────────
+const centralityGroups = [
+  { id: 0, label: "Hub",        color: "#ef4444", min: 0.80 },
+  { id: 1, label: "High",       color: "#f59e0b", min: 0.60 },
+  { id: 2, label: "Medium",     color: "#3b82f6", min: 0.40 },
+  { id: 3, label: "Low",        color: "#8b5cf6", min: 0.20 },
+  { id: 4, label: "Peripheral", color: "#6b7280", min: 0.00 },
+];
+
+function computeCentrality(links) {
+  // Degree centrality: count connections per node
+  const degree = {};
+  nodes.forEach(n => degree[n.id] = 0);
+  links.forEach(l => {
+    const sid = typeof l.source === "object" ? l.source.id : l.source;
+    const tid = typeof l.target === "object" ? l.target.id : l.target;
+    degree[sid]++;
+    degree[tid]++;
+  });
+
+  const maxDeg = Math.max(...Object.values(degree));
+  const minDeg = Math.min(...Object.values(degree));
+  const range = maxDeg - minDeg || 1;
+
+  // Normalized score 0..1
+  const scores = {};
+  nodes.forEach(n => {
+    scores[n.id] = (degree[n.id] - minDeg) / range;
+  });
+  return { scores, degree };
+}
+
+function getGroup(score) {
+  for (const g of centralityGroups) {
+    if (score >= g.min) return g;
+  }
+  return centralityGroups[centralityGroups.length - 1];
+}
+
+const graphData = {
+  friendship: { nodes: nodes, links: generateEdges(42, 1.0) },
+  advice: { nodes: nodes, links: generateEdges(137, 0.7) },
+};
+
+// Pre-compute centrality for each graph
+const centralityData = {};
+for (const key of Object.keys(graphData)) {
+  centralityData[key] = computeCentrality(graphData[key].links);
+}
+
+// ─── SVG & Layout Setup ────────────────────────────────────────────
+const svg = d3.select("#graph-svg");
+const container = svg.append("g");
+
+const zoom = d3.zoom()
+  .scaleExtent([0.1, 5])
+  .on("zoom", (event) => container.attr("transform", event.transform));
+
+svg.call(zoom);
+
+let currentGraph = "friendship";
+let simulation, linkElements, nodeGroups;
+
+const tooltip = d3.select("#tooltip");
+const NODE_SIZE = 22;
+
+// ─── Legend ─────────────────────────────────────────────────────────
+function updateLegend() {
+  const legendContainer = d3.select("#legend-items");
+  legendContainer.selectAll("*").remove();
+  centralityGroups.forEach(g => {
+    const item = legendContainer.append("div").attr("class", "legend-item");
+    item.append("div").attr("class", "legend-color").style("background", g.color);
+    item.append("span").text(g.label);
+  });
+}
+
+// ─── Render Graph ──────────────────────────────────────────────────
+function renderGraph(graphType) {
+  currentGraph = graphType;
+  const data = graphData[graphType];
+
+  // Update stats & legend
+  d3.select("#stats").text(`${data.nodes.length} nodes · ${data.links.length} edges`);
+  updateLegend();
+
+  // Clear
+  container.selectAll("*").remove();
+
+  // Links
+  linkElements = container.append("g")
+    .selectAll("line")
+    .data(data.links)
+    .join("line")
+    .attr("class", "link")
+    .attr("stroke", "#4a5080")
+    .attr("stroke-width", 1);
+
+  // Node groups
+  nodeGroups = container.append("g")
+    .selectAll("g")
+    .data(data.nodes)
+    .join("g")
+    .attr("class", "node-group")
+    .call(d3.drag()
+      .on("start", dragStarted)
+      .on("drag", dragged)
+      .on("end", dragEnded)
+    );
+
+  // Compute centrality for current graph
+  const { scores, degree } = centralityData[graphType];
+
+  // Squares — colored by centrality group
+  nodeGroups.append("rect")
+    .attr("class", "node-rect")
+    .attr("width", NODE_SIZE)
+    .attr("height", NODE_SIZE)
+    .attr("x", -NODE_SIZE / 2)
+    .attr("y", -NODE_SIZE / 2)
+    .attr("rx", 3)
+    .attr("fill", d => getGroup(scores[d.id]).color)
+    .attr("stroke", d => d3.color(getGroup(scores[d.id]).color).brighter(0.5));
+
+  // Labels
+  nodeGroups.append("text")
+    .attr("class", "node-label")
+    .text(d => d.id);
+
+  // Interactions
+  nodeGroups
+    .on("mouseenter", (event, d) => showTooltip(event, d))
+    .on("mouseleave", () => clearHighlight())
+    .on("click", (event, d) => {
+      event.stopPropagation();
+      focusNode(d);
+    });
+
+  svg.on("click", () => clearHighlight());
+
+  // Simulation
+  if (simulation) simulation.stop();
+
+  simulation = d3.forceSimulation(data.nodes)
+    .force("link", d3.forceLink(data.links).id(d => d.id).distance(60))
+    .force("charge", d3.forceManyBody().strength(-120))
+    .force("center", d3.forceCenter(0, 0))
+    .force("collision", d3.forceCollide().radius(NODE_SIZE * 0.8))
+    .force("x", d3.forceX().strength(0.05))
+    .force("y", d3.forceY().strength(0.05))
+    .on("tick", ticked);
+
+  // Center view after layout stabilizes
+  simulation.on("end", centerView);
+  setTimeout(centerView, 1500);
+}
+
+function ticked() {
+  linkElements
+    .attr("x1", d => d.source.x)
+    .attr("y1", d => d.source.y)
+    .attr("x2", d => d.target.x)
+    .attr("y2", d => d.target.y);
+
+  nodeGroups.attr("transform", d => `translate(${d.x},${d.y})`);
+}
+
+// ─── Drag ──────────────────────────────────────────────────────────
+function dragStarted(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x;
+  d.fy = d.y;
+}
+
+function dragged(event, d) {
+  d.fx = event.x;
+  d.fy = event.y;
+}
+
+function dragEnded(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null;
+  d.fy = null;
+}
+
+// ─── Highlight & Tooltip ───────────────────────────────────────────
+function getNeighbors(nodeId) {
+  const data = graphData[currentGraph];
+  const neighbors = new Set();
+  data.links.forEach(l => {
+    const sid = typeof l.source === "object" ? l.source.id : l.source;
+    const tid = typeof l.target === "object" ? l.target.id : l.target;
+    if (sid === nodeId) neighbors.add(tid);
+    if (tid === nodeId) neighbors.add(sid);
+  });
+  return neighbors;
+}
+
+function showTooltip(event, d) {
+  const neighbors = getNeighbors(d.id);
+
+  // Highlight
+  nodeGroups.select(".node-rect")
+    .classed("highlighted", n => n.id === d.id || neighbors.has(n.id))
+    .classed("dimmed", n => n.id !== d.id && !neighbors.has(n.id));
+
+  nodeGroups.select(".node-label")
+    .classed("dimmed", n => n.id !== d.id && !neighbors.has(n.id));
+
+  linkElements
+    .classed("highlighted", l => {
+      const sid = typeof l.source === "object" ? l.source.id : l.source;
+      const tid = typeof l.target === "object" ? l.target.id : l.target;
+      return sid === d.id || tid === d.id;
+    })
+    .classed("dimmed", l => {
+      const sid = typeof l.source === "object" ? l.source.id : l.source;
+      const tid = typeof l.target === "object" ? l.target.id : l.target;
+      return sid !== d.id && tid !== d.id;
+    });
+
+  // Tooltip
+  const { scores, degree } = centralityData[currentGraph];
+  const grp = getGroup(scores[d.id]);
+  tooltip.select(".tt-title").text(`Node ${d.id}`);
+  tooltip.select(".tt-body").html(
+    `<div class="tt-row">Centrality: <span>${grp.label}</span></div>` +
+    `<div class="tt-row">Connections: <span>${degree[d.id]}</span></div>` +
+    `<div class="tt-row">Score: <span>${(scores[d.id] * 100).toFixed(0)}%</span></div>`
+  );
+
+  tooltip
+    .style("left", (event.clientX + 16) + "px")
+    .style("top", (event.clientY - 10) + "px")
+    .classed("visible", true);
+}
+
+function clearHighlight() {
+  nodeGroups.select(".node-rect").classed("highlighted", false).classed("dimmed", false);
+  nodeGroups.select(".node-label").classed("dimmed", false);
+  linkElements.classed("highlighted", false).classed("dimmed", false);
+  tooltip.classed("visible", false);
+}
+
+function focusNode(d) {
+  const transform = d3.zoomIdentity.translate(
+    svg.node().clientWidth / 2 - d.x * 1.5,
+    svg.node().clientHeight / 2 - d.y * 1.5
+  ).scale(1.5);
+  svg.transition().duration(500).call(zoom.transform, transform);
+  showTooltip({ clientX: svg.node().clientWidth / 2, clientY: svg.node().clientHeight / 2 }, d);
+}
+
+// ─── Center View ───────────────────────────────────────────────────
+function centerView() {
+  const bounds = container.node().getBBox();
+  if (bounds.width === 0) return;
+  const svgW = svg.node().clientWidth;
+  const svgH = svg.node().clientHeight - 56;
+  const scale = Math.min(svgW / (bounds.width + 80), svgH / (bounds.height + 80), 1.5) * 0.85;
+  const tx = svgW / 2 - (bounds.x + bounds.width / 2) * scale;
+  const ty = (svgH / 2 + 56) - (bounds.y + bounds.height / 2) * scale;
+  svg.transition().duration(600).call(
+    zoom.transform,
+    d3.zoomIdentity.translate(tx, ty).scale(scale)
+  );
+}
+
+// ─── Controls ──────────────────────────────────────────────────────
+d3.selectAll(".toggle-btn").on("click", function () {
+  d3.selectAll(".toggle-btn").classed("active", false);
+  d3.select(this).classed("active", true);
+  renderGraph(this.dataset.graph);
+});
+
+d3.select("#btn-reset").on("click", () => {
+  svg.transition().duration(500).call(zoom.transform, d3.zoomIdentity);
+});
+
+d3.select("#btn-center").on("click", centerView);
+
+d3.select("#search-box").on("input", function () {
+  const query = this.value.trim();
+  if (!query) {
+    clearHighlight();
+    return;
+  }
+  const num = parseInt(query);
+  if (isNaN(num)) return;
+  const node = graphData[currentGraph].nodes.find(n => n.id === num);
+  if (node) focusNode(node);
+});
+
+// ─── Init ──────────────────────────────────────────────────────────
+renderGraph("friendship");
+</script>
+</body>
+</html>
