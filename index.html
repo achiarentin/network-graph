@@ -289,7 +289,8 @@ function generateEdges(seed, density) {
     for (let e = 0; e < numEdges; e++) {
       const target = nodes[Math.floor(rng() * nodes.length)].id;
       if (target === nodes[i].id) continue;
-      const key = Math.min(nodes[i].id, target) + "-" + Math.max(nodes[i].id, target);
+      // Directed: source→target is distinct from target→source
+      const key = nodes[i].id + "->" + target;
       if (!edgeSet.has(key)) {
         edgeSet.add(key);
         edges.push({ source: nodes[i].id, target: target });
@@ -309,12 +310,16 @@ const centralityGroups = [
 ];
 
 function computeCentrality(links) {
-  // Degree centrality: count connections per node
+  // Degree centrality: count connections per node (in + out)
+  const degreeIn = {};
+  const degreeOut = {};
   const degree = {};
-  nodes.forEach(n => degree[n.id] = 0);
+  nodes.forEach(n => { degreeIn[n.id] = 0; degreeOut[n.id] = 0; degree[n.id] = 0; });
   links.forEach(l => {
     const sid = typeof l.source === "object" ? l.source.id : l.source;
     const tid = typeof l.target === "object" ? l.target.id : l.target;
+    degreeOut[sid]++;
+    degreeIn[tid]++;
     degree[sid]++;
     degree[tid]++;
   });
@@ -328,7 +333,7 @@ function computeCentrality(links) {
   nodes.forEach(n => {
     scores[n.id] = (degree[n.id] - minDeg) / range;
   });
-  return { scores, degree };
+  return { scores, degree, degreeIn, degreeOut };
 }
 
 function getGroup(score) {
@@ -351,6 +356,28 @@ for (const key of Object.keys(graphData)) {
 
 // ─── SVG & Layout Setup ────────────────────────────────────────────
 const svg = d3.select("#graph-svg");
+
+// Arrow marker definitions
+const defs = svg.append("defs");
+
+function addArrowMarker(id, color, opacity) {
+  defs.append("marker")
+    .attr("id", id)
+    .attr("viewBox", "0 -4 8 8")
+    .attr("refX", 8)
+    .attr("refY", 0)
+    .attr("markerWidth", 6)
+    .attr("markerHeight", 6)
+    .attr("orient", "auto")
+    .append("path")
+    .attr("d", "M0,-4L8,0L0,4Z")
+    .attr("fill", color)
+    .attr("fill-opacity", opacity);
+}
+
+addArrowMarker("arrow", "#4a5080", 0.4);
+addArrowMarker("arrow-highlighted", "#7aa2f7", 0.9);
+
 const container = svg.append("g");
 
 const zoom = d3.zoom()
@@ -388,14 +415,16 @@ function renderGraph(graphType) {
   // Clear
   container.selectAll("*").remove();
 
-  // Links
+  // Links (directed paths with arrowheads)
   linkElements = container.append("g")
-    .selectAll("line")
+    .selectAll("path")
     .data(data.links)
-    .join("line")
+    .join("path")
     .attr("class", "link")
     .attr("stroke", "#4a5080")
-    .attr("stroke-width", 1);
+    .attr("stroke-width", 1)
+    .attr("fill", "none")
+    .attr("marker-end", "url(#arrow)");
 
   // Node groups
   nodeGroups = container.append("g")
@@ -457,11 +486,20 @@ function renderGraph(graphType) {
 }
 
 function ticked() {
-  linkElements
-    .attr("x1", d => d.source.x)
-    .attr("y1", d => d.source.y)
-    .attr("x2", d => d.target.x)
-    .attr("y2", d => d.target.y);
+  // Shorten path so arrow tip stops at the node square edge
+  linkElements.attr("d", d => {
+    const dx = d.target.x - d.source.x;
+    const dy = d.target.y - d.source.y;
+    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    const offset = NODE_SIZE / 2 + 4; // stop before target square
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const x1 = d.source.x + ux * (NODE_SIZE / 2);
+    const y1 = d.source.y + uy * (NODE_SIZE / 2);
+    const x2 = d.target.x - ux * offset;
+    const y2 = d.target.y - uy * offset;
+    return `M${x1},${y1}L${x2},${y2}`;
+  });
 
   nodeGroups.attr("transform", d => `translate(${d.x},${d.y})`);
 }
@@ -508,25 +546,23 @@ function showTooltip(event, d) {
   nodeGroups.select(".node-label")
     .classed("dimmed", n => n.id !== d.id && !neighbors.has(n.id));
 
-  linkElements
-    .classed("highlighted", l => {
-      const sid = typeof l.source === "object" ? l.source.id : l.source;
-      const tid = typeof l.target === "object" ? l.target.id : l.target;
-      return sid === d.id || tid === d.id;
-    })
-    .classed("dimmed", l => {
-      const sid = typeof l.source === "object" ? l.source.id : l.source;
-      const tid = typeof l.target === "object" ? l.target.id : l.target;
-      return sid !== d.id && tid !== d.id;
-    });
+  linkElements.each(function (l) {
+    const sid = typeof l.source === "object" ? l.source.id : l.source;
+    const tid = typeof l.target === "object" ? l.target.id : l.target;
+    const connected = sid === d.id || tid === d.id;
+    d3.select(this)
+      .classed("highlighted", connected)
+      .classed("dimmed", !connected)
+      .attr("marker-end", connected ? "url(#arrow-highlighted)" : "url(#arrow)");
+  });
 
   // Tooltip
-  const { scores, degree } = centralityData[currentGraph];
+  const { scores, degree, degreeIn, degreeOut } = centralityData[currentGraph];
   const grp = getGroup(scores[d.id]);
   tooltip.select(".tt-title").text(`Node ${d.id}`);
   tooltip.select(".tt-body").html(
     `<div class="tt-row">Centrality: <span>${grp.label}</span></div>` +
-    `<div class="tt-row">Connections: <span>${degree[d.id]}</span></div>` +
+    `<div class="tt-row">Connections: <span>${degree[d.id]}</span> (In: ${degreeIn[d.id]} · Out: ${degreeOut[d.id]})</div>` +
     `<div class="tt-row">Score: <span>${(scores[d.id] * 100).toFixed(0)}%</span></div>`
   );
 
@@ -539,7 +575,8 @@ function showTooltip(event, d) {
 function clearHighlight() {
   nodeGroups.select(".node-rect").classed("highlighted", false).classed("dimmed", false);
   nodeGroups.select(".node-label").classed("dimmed", false);
-  linkElements.classed("highlighted", false).classed("dimmed", false);
+  linkElements.classed("highlighted", false).classed("dimmed", false)
+    .attr("marker-end", "url(#arrow)");
   tooltip.classed("visible", false);
 }
 
